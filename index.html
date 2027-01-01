@@ -140,9 +140,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--de); outlin
 .two small, .three small { font-size: 12px; font-weight: 500; letter-spacing: .02em; text-transform: none; color: var(--muted); }
 button.on small { color: #3a444c; }
 #panel[data-own="1"][data-tab="heer"] :is(#p-air, #p-para, #p-recruit, #p-build),
-#panel[data-own="1"][data-tab="luft"] :is(#p-units, #p-gen, #p-send, #p-goal, #p-more, #p-recruit, #p-build),
-#panel[data-own="1"][data-tab="aus"] :is(#p-units, #p-gen, #p-send, #p-goal, #p-more, #p-air, #p-para, #p-build),
-#panel[data-own="1"][data-tab="bau"] :is(#p-units, #p-gen, #p-send, #p-goal, #p-more, #p-air, #p-para, #p-recruit),
+#panel[data-own="1"][data-tab="luft"] :is(#p-out, #p-units, #p-gen, #p-send, #p-goal, #p-more, #p-recruit, #p-build),
+#panel[data-own="1"][data-tab="aus"] :is(#p-out, #p-units, #p-gen, #p-send, #p-goal, #p-more, #p-air, #p-para, #p-build),
+#panel[data-own="1"][data-tab="bau"] :is(#p-out, #p-units, #p-gen, #p-send, #p-goal, #p-more, #p-air, #p-para, #p-recruit),
 #panel[data-own="0"] #p-more, #panel[data-kind="work"] > :not(.p-head, #p-tags, #p-work) { display: none; }
 #air-ctl { display: flex; flex-direction: column; gap: 6px; }
 #arms { position: fixed; inset: 0; z-index: 8; background: rgba(6, 11, 15, .72); display: flex; align-items: center; justify-content: center; padding: 14px; }
@@ -192,6 +192,7 @@ select { font-family: var(--f-ui); font-size: 15px; font-weight: 600; color: var
 .adv-h { display: flex; align-items: center; justify-content: space-between; } .adv-h h2 { font-family: var(--f-ui); font-size: 18px; margin: 0; } .adv-h button { background: none; border: 0; color: var(--muted); padding: 4px 0; font-size: 13px; text-transform: none; letter-spacing: 0; }
 #adv-list { display: grid; gap: 5px; margin-top: 8px; } #adv-list p { margin: 0; color: var(--muted); } #advice.shut #adv-list { display: none; }
 #adv-list button { text-align: left; text-transform: none; letter-spacing: .01em; font-size: 16px; line-height: 1.2; padding: 8px 10px; }
+#moves { margin-top: 10px; } #moves-list { max-height: 190px; overflow-y: auto; margin-top: 6px; } .mv { display: flex; gap: 5px; margin-bottom: 5px; } .mv button { text-transform: none; letter-spacing: .01em; font-size: 15px; line-height: 1.2; padding: 7px 9px; } .mv button:first-child { flex: 1; min-width: 0; text-align: left; } .mv small { display: block; font-size: 12px; color: var(--muted); }
 #adv-list button:first-child { background: #2b2a18; border-color: var(--de); }
 #works { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 5; width: min(680px, calc(100% - 24px)); background: rgba(15, 25, 33, .96); border: 1px solid var(--line); border-top: 3px solid var(--de); padding: 10px 12px; display: grid; gap: 8px; }
 #works-list { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; } #works-list button { font-size: 13px; padding: 7px 2px; letter-spacing: .02em; } #works-list small { display: block; font-size: 12px; font-weight: 500; text-transform: none; color: var(--muted); margin-top: 2px; } #works p { margin: 0; }
@@ -342,6 +343,10 @@ input[type=range] { width: 100%; accent-color: var(--ink); margin: 2px 0; }
       <button data-f="0">Keine</button><button data-f="0.5">Halbe</button><button data-f="0.75">¾</button><button data-f="1">Alle</button>
     </div>
   </section>
+  <section id="p-out" hidden>
+    <h3>Von hier unterwegs</h3>
+    <div id="out-list"></div>
+  </section>
   <section id="p-goal">
     <h3 id="p-goal-h"></h3>
     <div id="goal-list"></div>
@@ -426,9 +431,10 @@ input[type=range] { width: 100%; accent-color: var(--ink); margin: 2px 0; }
   </section>
   <section id="p-army">
     <p id="a-info"></p>
-    <button id="b-way2">Neuen Weg zeichnen</button>
+    <div class="two"><button id="b-turn">Umlenken</button><button id="b-way2">Neuen Weg zeichnen</button></div>
+    <h3 id="a-del">Weg löschen</h3>
+    <div class="two"><button id="b-reverse"></button><button id="b-halt">Hier bleiben</button></div>
     <button id="b-push"></button>
-    <button id="b-reverse">Umkehren</button>
   </section>
   <section id="p-work" hidden>
     <p id="w-info"></p>
@@ -439,6 +445,7 @@ input[type=range] { width: 100%; accent-color: var(--ink); margin: 2px 0; }
 <section id="advice" hidden>
   <div class="adv-h"><h2>Dein Berater</h2><button id="adv-hide">Verbergen</button></div>
   <div id="adv-list"></div>
+  <details id="moves" open hidden><summary id="moves-h"></summary><div id="moves-list"></div></details>
 </section>
 <section id="works" hidden>
   <div id="works-list"></div>
@@ -547,6 +554,7 @@ input[type=range] { width: 100%; accent-color: var(--ink); margin: 2px 0; }
       <ol><li>Klicke eine eigene Stadt an und wähle mit den Reglern, wer geht.</li><li>Klicke in der Liste auf das Ziel oder ziehe mit der Maus dorthin.</li><li>Greife mit mindestens doppelter Stärke an, am besten aus mehreren Städten zugleich.</li><li>Mit „Durchbruch“ stoßen die Truppen nach der Einnahme gleich weiter vor.</li></ol>
       <h3>Eigene Wege</h3>
       <p>Klicke auf „Eigenen Weg zeichnen“ und ziehe den Weg frei über die Karte bis zu einer Stadt. Im Gelände geht es langsamer. Kommst du einer fremden Stadt zu nah, wird deine Armee gestellt.</p>
+      <p>Weg wieder löschen: Klicke auf die Armee oder auf ihre Linie. Dann lässt du sie zurücklaufen oder hier bleiben. Mit „Umlenken“ klickst du eine neue Zielstadt an. Mit den Reglern gilt der Befehl nur für einen Teil der Truppen. Aus einem Kampf kommst du mit „Rückzug“ heraus. Alle Truppen stehen links unter „Unterwegs“.</p>
       <h3>Überall bauen</h3>
       <p>Oben unter „Bauen“ setzt du Bunker, Straßensperren, Minenfelder, Flakstellungen, Radartürme und Versorgungslager an jede Stelle deines Gebiets.</p>
       <h3>Armeen aufbauen</h3>
@@ -621,20 +629,20 @@ input[type=range] { width: 100%; accent-color: var(--ink); margin: 2px 0; }
   </div>
 </div>
 
-<script src="js/map.js"></script>
-<script src="js/sim.js"></script>
-<script src="js/arsenal.js"></script>
-<script src="js/state.js"></script>
-<script src="js/free.js"></script>
-<script src="js/ai.js"></script>
-<script src="js/troops.js"></script>
-<script src="js/render.js"></script>
-<script src="js/cabinet.js"></script>
-<script src="js/net.js"></script>
-<script src="js/link.js"></script>
-<script src="js/office.js"></script>
-<script src="js/guide.js"></script>
-<script src="js/tutorial.js"></script>
-<script src="js/ui.js"></script>
+<script src="js/map.js?v=7"></script>
+<script src="js/sim.js?v=7"></script>
+<script src="js/arsenal.js?v=7"></script>
+<script src="js/state.js?v=7"></script>
+<script src="js/free.js?v=7"></script>
+<script src="js/ai.js?v=7"></script>
+<script src="js/troops.js?v=7"></script>
+<script src="js/render.js?v=7"></script>
+<script src="js/cabinet.js?v=7"></script>
+<script src="js/net.js?v=7"></script>
+<script src="js/link.js?v=7"></script>
+<script src="js/office.js?v=7"></script>
+<script src="js/guide.js?v=7"></script>
+<script src="js/tutorial.js?v=7"></script>
+<script src="js/ui.js?v=7"></script>
 </body>
 </html>
