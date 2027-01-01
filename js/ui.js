@@ -102,8 +102,9 @@ function commandable(hit) {
   return !!a && controllable(a.side);
 }
 function select(hit) {
-  UI.sel = hit || null; UI.draw = null; if (!hit) UI.air = null;
+  UI.sel = hit || null; UI.draw = null; UI.turn = null; if (!hit) UI.air = null;
   if (hit && hit.kind === 'node' && send.node !== hit.i) resetSend(hit.i);
+  if (hit && hit.kind === 'army' && send.node !== 'a' + hit.id) resetSend('a' + hit.id);
   refreshPanel();
 }
 function orderTo(src, target) {
@@ -116,7 +117,7 @@ function orderTo(src, target) {
   } else {
     const a = findArmy(src.id);
     if (!a || !controllable(a.side)) return;
-    ok = act(a.side, 'redirect', a.id, target);
+    ok = act(a.side, 'redirect', a.id, target, armyPart(a));
   }
   if (ok) window.sfx('order'); else if (ERR) toast(ERR);
   refreshPanel(); refreshTop();
@@ -253,8 +254,8 @@ cv.addEventListener('pointerdown', e => {
     if (e.button === 2) { stopBuild(); return; }
     drag = { kind: 'pan', hit, sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y, moved: false }; return;
   }
-  if (UI.air) {
-    if (e.button === 2) { UI.air = null; refreshPanel(); return; }
+  if (UI.air || UI.turn) {
+    if (e.button === 2) { UI.air = null; UI.turn = null; refreshPanel(); return; }
     drag = { kind: 'pan', hit, sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y, moved: false }; return;
   }
   if (e.button === 2) { if (hit && hit.kind === 'node') orderTo(UI.sel, hit.i); return; }
@@ -279,7 +280,7 @@ cv.addEventListener('pointermove', e => {
     if (drag.kind === 'pan' && drag.moved) { cam.x = drag.cx - dx / cam.z; cam.y = drag.cy - dy / cam.z; clampCam(); hideTip(); }
     if (drag.kind === 'order' && drag.moved) previewOrder(drag.src, hit, w[0], w[1], e.clientX, e.clientY);
   } else if (e.pointerType === 'mouse') hoverTip(hit, e.clientX, e.clientY);
-  cv.className = UI.air || UI.build ? 'is-order' : drag && drag.kind === 'order' && drag.moved ? 'is-order' : hit ? 'is-point' : '';
+  cv.className = UI.air || UI.build || UI.turn ? 'is-order' : drag && drag.kind === 'order' && drag.moved ? 'is-order' : hit ? 'is-point' : '';
 });
 function endPointer(e) {
   ptrs.delete(e.pointerId);
@@ -288,13 +289,14 @@ function endPointer(e) {
   if (!drag || !UI.started) { drag = null; return; }
   const w = s2w(e.clientX, e.clientY), hit = pick(w[0], w[1]);
   if (UI.build) { if (!drag.moved) buildClick(w); drag = null; return; }
+  if (UI.turn) { if (!drag.moved) turnClick(hit); drag = null; return; }
   if (UI.air) { if (!drag.moved) airClick(hit, w[0], w[1]); drag = null; return; }
   if (drag.kind === 'order') {
     if (drag.moved) {
       const same = hit && hit.kind === 'node' && drag.src.kind === 'node' && hit.i === drag.src.i;
       if (hit && hit.kind === 'node' && !same) { if (drag.src.kind === 'node') select(drag.src); orderTo(drag.src, hit.i); }
     } else select(drag.src);
-  } else if (!drag.moved) select(hit);
+  } else if (!drag.moved) select(hit || pickLine(w[0], w[1], uiScale()));
   drag = null; UI.order = null; hideTip();
 }
 cv.addEventListener('pointerup', endPointer);
@@ -351,11 +353,12 @@ function refreshTop() {
 /* ---------- Befehlskarte ---------- */
 function show(id, on) { $(id).hidden = !on; }
 function refreshPanel() {
-  document.body.classList.toggle('aim', !!(UI.draw || UI.air));
+  document.body.classList.toggle('aim', !!(UI.draw || UI.air || UI.turn));
   const p = $('panel'), sel = UI.sel;
   if (!sel || !UI.started || !S) { p.hidden = true; return; }
   show('p-work', sel.kind === 'work'); p.dataset.kind = sel.kind;
   if (sel.kind === 'work') {
+    show('p-out', false);
     const w = S.works.find(q => q.id === sel.id);
     if (!w) { UI.sel = null; p.hidden = true; return; }
     p.hidden = false; p.className = w.side.toLowerCase(); $('p-flag').className = 'flag ' + w.side.toLowerCase();
@@ -373,12 +376,21 @@ function refreshPanel() {
     p.hidden = false; p.className = a.side.toLowerCase();
     $('p-flag').className = 'flag ' + a.side.toLowerCase();
     $('p-title').textContent = ADJN[a.side] + ' Armee';
-    $('p-tags').innerHTML = '<span>' + (a.rout ? 'Auf dem Rückzug' : 'Im Marsch') + '</span>' + (armySupplied(a) ? '' : '<span class="warn">Ohne Nachschub</span>');
+    $('p-tags').innerHTML = '<span>' + (a.rout ? 'Auf dem Rückzug' : a.halt ? 'Wartet im Feld' : a.back ? 'Auf dem Rückweg' : 'Im Marsch') + '</span>' + (armySupplied(a) ? '' : '<span class="warn">Ohne Nachschub</span>');
     for (const id of ['p-air', 'p-para', 'p-build', 'p-agent', 'p-tabs', 'p-gen', 'p-goal']) show(id, false);
-    p.dataset.own = '0'; show('p-unknown', false); show('p-units', true); show('p-send', false); show('p-recruit', false); show('p-battle', false); show('p-army', true);
-    for (const t of TYPES) { $('g-' + t).textContent = uShow(a.u[t]); $('s-' + t).hidden = true; }
-    $('a-info').textContent = 'Ziel: ' + dest.name + (mine ? ', Ankunft in etwa ' + Math.max(1, Math.round(a.way ? (1 - a.t) * a.way.len / armySpeed(a) : pathDays(a.side, a.u, path, a.t))) + ' Tagen. Für ein neues Ziel ziehst du von der Armee auf eine Stadt. ' + genText(a.u) : '.');
-    show('b-way2', mine); $('b-way2').classList.toggle('on', !!UI.draw); show('b-reverse', mine); show('b-push', mine);
+    p.dataset.own = '0'; show('p-unknown', false); show('p-units', true); show('p-send', mine && !a.rout); show('p-recruit', false); show('p-battle', false); show('p-army', true);
+    if (send.node !== 'a' + a.id) resetSend('a' + a.id);
+    const su = computeSend({ i: 'a' + a.id, g: a.u });
+    $('p-units-h').textContent = mine && !a.rout ? 'Wen meinst du?' : 'Truppen';
+    for (const t of TYPES) {
+      const c = uShow(a.u[t]), r = $('s-' + t);
+      r.hidden = !mine || a.rout; r.disabled = c < 1; r.max = Math.max(1, c); r.value = c < 1 ? 0 : uShow(su[t]);
+      $('g-' + t).textContent = r.hidden || c < 1 ? c : uShow(su[t]) + ' / ' + c;
+    }
+    $('a-info').textContent = a.halt ? 'Die Armee steht im Feld und wartet. Lenk sie um oder ruf sie zurück.' : 'Ziel: ' + dest.name + (mine ? ', Ankunft in etwa ' + Math.max(1, Math.round(a.way ? (1 - a.t) * a.way.len / armySpeed(a) : pathDays(a.side, a.u, path, a.t))) + ' Tagen. ' + genText(a.u) : '.');
+    show('b-way2', mine); $('b-way2').classList.toggle('on', !!UI.draw); show('b-reverse', mine && !a.rout && !a.back); show('b-push', mine && !a.back && !a.halt);
+    show('b-turn', mine && !a.rout); $('b-turn').classList.toggle('on', !!UI.turn); show('b-halt', mine && !a.rout && !a.halt); show('a-del', mine && !a.rout && !a.back && !a.halt); show('p-out', false);
+    $('b-reverse').textContent = 'Zurücklaufen';
     $('b-push').textContent = a.push ? 'Durchbruch: an' : 'Durchbruch: aus'; $('b-push').classList.toggle('on', !!a.push);
     return;
   }
@@ -409,6 +421,8 @@ function refreshPanel() {
     if (mine) { r.max = Math.max(1, c); r.value = c < 1 ? 0 : uShow(u[t]); }
     $('g-' + t).textContent = mine && c > 0 ? uShow(u[t]) + ' / ' + c : c;
   }
+  const out = mine ? movesHtml(n.owner, n.i) : [];
+  show('p-out', out.length > 0); setHtml('out-list', out.join(''));
   show('p-send', mine && hasTroops);
   $('s-push').checked = send.push; $('b-way').classList.toggle('on', !!UI.draw); $('c-stance').value = n.stance; $('c-auto').value = n.auto;
   refreshCity(n, mine, vis); show('p-para', mine); show('p-build', mine);
@@ -628,7 +642,7 @@ $('sp-0').addEventListener('click', () => setSpeed(0));
 for (const v of [1, 2, 4]) $('sp-' + v).addEventListener('click', () => setSpeed(v));
 $('p-close').addEventListener('click', () => select(null));
 document.querySelectorAll('.frac button').forEach(b => b.addEventListener('click', () => {
-  const n = UI.sel && UI.sel.kind === 'node' ? S.nodes[UI.sel.i] : null, f = parseFloat(b.dataset.f);
+  const q = UI.sel && UI.sel.kind === 'army' && findArmy(UI.sel.id), n = UI.sel && UI.sel.kind === 'node' ? S.nodes[UI.sel.i] : q ? { g: q.u } : null, f = parseFloat(b.dataset.f);
   if (!n) return;
   for (const t of TYPES) send.sel[t] = f >= 1 ? null : Math.round(uShow(n.g[t]) * f);
   refreshPanel();
@@ -656,7 +670,7 @@ $('b-retreat').addEventListener('click', () => {
 });
 $('b-reverse').addEventListener('click', () => {
   const a = UI.sel && UI.sel.kind === 'army' ? findArmy(UI.sel.id) : null;
-  if (a && controllable(a.side)) { act(a.side, 'reverse', a.id); refreshPanel(); }
+  if (a && controllable(a.side)) callBack(a.side, 'army', a.id, armyPart(a));
 });
 window.addEventListener('keydown', e => {
   if (!UI.started || !$('start').hidden || (e.target.tagName === 'INPUT' && e.code !== 'Escape')) return;
@@ -668,9 +682,14 @@ window.addEventListener('keydown', e => {
   else if (e.key === '1') setSpeed(1);
   else if (e.key === '2') setSpeed(2);
   else if (e.key === '3' || e.key === '4') setSpeed(4);
-  else if (e.key === 'Escape') { if (UI.draw) { UI.draw = null; refreshPanel(); } else if (UI.build) stopBuild(); else if (UI.air) { UI.air = null; refreshPanel(); } else select(null); }
+  else if (e.key === 'Delete') { if (UI.sel && UI.sel.kind === 'army') $('b-reverse').click(); }
+  else if (e.key === 'Escape') { if (UI.draw || UI.turn) { UI.draw = null; UI.turn = null; refreshPanel(); } else if (UI.build) stopBuild(); else if (UI.air) { UI.air = null; refreshPanel(); } else select(null); }
 });
 window.addEventListener('resize', resize);
+/* Beim Schließen oder Neuladen den letzten Stand sichern, auf dem Handy auch beim Wechsel der App */
+function saveLast() { if (UI.started && S && !S.over && !tut.on) saveGame(); }
+window.addEventListener('pagehide', saveLast);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveLast(); });
 /* Fenster beginnen immer unter der Kopfleiste, auch wenn sie umbricht */
 function topHeight() { document.documentElement.style.setProperty('--top', $('top').offsetHeight + 'px'); }
 topHeight();

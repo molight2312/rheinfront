@@ -447,7 +447,7 @@ function drawArmy(a, now, k, own) {
   const p = armyPos(a);
   const ox = -p[3] * 5 * k, oy = p[2] * 5 * k; // leicht neben der Straße
   const x = p[0] + ox, y = p[1] + oy;
-  if (own) { /* Marschweg */
+  if (own && !a.back && !a.halt) { /* Marschweg, gelöschte Wege sind nicht mehr zu sehen */
     cx.strokeStyle = rgba(a.side, 0.75); cx.lineWidth = 1.6 * k;
     cx.setLineDash([5 * k, 5 * k]); cx.lineDashOffset = -now / 60 * k;
     cx.beginPath(); cx.moveTo(x, y);
@@ -466,7 +466,7 @@ function drawArmy(a, now, k, own) {
     for (const o of [-17, -21]) { cx.moveTo(x + (o - 3) * k, y - 26 * k); cx.lineTo(x + o * k, y - 22 * k); cx.lineTo(x + (o - 3) * k, y - 18 * k); }
     cx.stroke();
   }
-  if (a.rout) label('Rückzug', x, y - 35 * k, 9 * k, '#ef9a9a', 600);
+  if (a.rout || a.back || a.halt) label(a.rout ? 'Rückzug' : a.halt ? 'Wartet hier' : 'Geht zurück', x, y - 35 * k, 9 * k, '#ef9a9a', 600);
 }
 
 function drawOrder(now, k) {

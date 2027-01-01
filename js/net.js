@@ -7,20 +7,23 @@ const isNode = i => Number.isInteger(i) && i >= 0 && i < NCITY;
 const has = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
 const ownArmy = (side, id) => S.armies.find(a => a.id === id && a.side === side);
 const amount = v => (v === null || v === undefined ? null : Math.max(0, Number(v) || 0));
+const part = u => (u && typeof u === 'object' ? { inf: amount(u.inf), pz: amount(u.pz), art: amount(u.art) } : null);
 const goodPoints = p => (Array.isArray(p) && p.length <= WAY_MAX && p.every(q => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1])) ? p.map(q => [q[0], q[1]]) : null);
 const CMDS = {
   send(side, i, u, target, push, fast) {
     if (!isNode(i) || !isNode(target) || !u) return false;
     return !!sendArmy(side, i, { inf: amount(u.inf), pz: amount(u.pz), art: amount(u.art) }, target, !!push, !!fast);
   },
-  redirect(side, id, target) {
+  redirect(side, id, target, u) {
     const a = ownArmy(side, id);
     if (!a || !isNode(target)) return false;
     const r = findPath(side, a.to, target);
     if (S.phase !== 'war' && r && r.path.some(i => S.nodes[i].owner !== side)) return !!fail('Noch herrscht Frieden. Erst den Krieg erklären.');
-    return redirectArmy(a, target) || !!fail('Kein Weg dorthin.');
+    return !!withPart(a, part(u), b => { if (!redirectArmy(b, target)) return fail('Kein Weg dorthin.'); b.back = b.halt = false; return true; });
   },
-  reverse(side, id) { const a = ownArmy(side, id); if (a) reverseArmy(a); return !!a; },
+  recall(side, id, u) { const a = ownArmy(side, id); return !!a && !!withPart(a, part(u), recallArmy); },
+  halt(side, id, u) { const a = ownArmy(side, id); return !!a && !!withPart(a, part(u), haltArmy); },
+  fieldBack(side, id) { const f = S.fields.find(q => q.id === id); return !!f && !!f.g[side] && retreatField(f, side); },
   push(side, id, on) { const a = ownArmy(side, id); if (a) a.push = !!on; return !!a; },
   retreat(side, i) { const n = isNode(i) && S.nodes[i]; if (!n || !n.siege || n.siege.side !== side) return false; retreatSiege(n); return true; },
   hold(side, i, on) { const n = isNode(i) && S.nodes[i]; if (!n || !n.siege || n.siege.side !== side) return false; n.siege.hold = !!on; return true; },
@@ -62,7 +65,7 @@ const CMDS = {
     if (!isNode(i) || !isNode(target) || !u || !p) return false;
     return !!sendWay(side, i, { inf: amount(u.inf), pz: amount(u.pz), art: amount(u.art) }, target, p, !!push, !!fast);
   },
-  reroute(side, id, target, pts) { const a = ownArmy(side, id), p = goodPoints(pts); return !!a && !!p && isNode(target) && !!rerouteWay(a, p, target); },
+  reroute(side, id, target, pts, u) { const a = ownArmy(side, id), p = goodPoints(pts); return !!a && !!p && isNode(target) && !!withPart(a, part(u), b => { if (!rerouteWay(b, p, target)) return false; b.back = b.halt = false; return true; }); },
   work(side, ty, x, y) { return has(WORKS, ty) && Number.isFinite(x) && Number.isFinite(y) && !!buildWork(side, ty, x, y); },
   raze(side, id) { return !!razeWork(side, id); },
   city(side, i, key, v) {

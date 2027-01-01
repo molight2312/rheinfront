@@ -281,7 +281,7 @@ function sendArmy(side, from, units, target, push, fast) {
   const u = takeUnits(n, units);
   if (!u) return fail('Keine Truppen gewählt.');
   if (S.phase === 'plan') { uAdd(S.nodes[target].g, u); return { instant: true }; } // Aufmarsch: Verlegung sofort
-  const a = { id: S.nid++, side, u, from: r.path[0], to: r.path[1], path: r.path.slice(2), t: 0, rout: false, push: !!push, fast: !!fast, slow: 0 };
+  const a = { id: S.nid++, side, u, from: r.path[0], to: r.path[1], path: r.path.slice(2), t: 0, rout: false, push: !!push, fast: !!fast, slow: 0, home: from };
   S.armies.push(a);
   return a;
 }
@@ -298,6 +298,43 @@ function redirectArmy(a, target) {
   const c1 = r1 ? r1.cost + (1 - a.t) * e.len : Infinity, c2 = r2 ? r2.cost + a.t * e.len : Infinity;
   if (c1 === Infinity && c2 === Infinity) return false;
   if (c2 < c1) { reverseArmy(a); a.path = r2.path.slice(1); } else a.path = r1.path.slice(1);
+  return true;
+}
+/* Zurückrufen: Der Weg ist gelöscht, die Armee geht heim. Wer gerade erst losging, steht sofort wieder in der Stadt */
+function recallArmy(a) {
+  if (a.rout || a.back) return fail('Diese Armee ist schon auf dem Rückweg.');
+  const own = i => i !== undefined && S.nodes[i].owner === a.side, home = a.home === undefined ? a.from : a.home;
+  const p = armyXY(a), near = nearestOwn(a.side, p[0], p[1]);
+  if (own(home) && Math.hypot(p[0] - S.nodes[home].x, p[1] - S.nodes[home].y) < 25) { uAdd(S.nodes[home].g, a.u); S.armies = S.armies.filter(b => b !== a); return true; }
+  let ok = false;
+  if (a.way && own(a.from)) { reverseWay(a); ok = true; }
+  else for (const i of [home, a.from, a.to, near ? near.i : undefined]) if (!ok && own(i)) ok = redirectArmy(a, i);
+  if (!ok) return fail('Der Rückweg ist abgeschnitten.');
+  a.back = true; a.push = false; a.halt = false;
+  return true;
+}
+/* Weg löschen und an Ort und Stelle warten */
+function haltArmy(a) {
+  if (a.rout) return fail('Diese Armee ist auf der Flucht.');
+  a.halt = true; a.back = false; a.push = false; a.path = [];
+  return true;
+}
+/* Befehl nur für einen Teil der Armee: Der Rest macht weiter wie bisher */
+function withPart(a, units, run) {
+  if (!units || TYPES.every(t => (units[t] || 0) >= a.u[t] - 0.05)) return run(a);
+  const u = takeUnits({ g: a.u, ent: 0 }, units);
+  if (!u) return fail('Keine Truppen gewählt.');
+  const b = Object.assign({}, a, { id: S.nid++, u, path: a.path.slice() });
+  S.armies.push(b);
+  if (run(b)) return true;
+  uAdd(a.u, b.u); S.armies = S.armies.filter(c => c !== b);
+  return false;
+}
+/* Rückzug aus einer Feldschlacht. Der Gegner zieht weiter */
+function retreatField(f, side) {
+  spawnFromField(f, side, true); spawnFromField(f, other(side), false);
+  S.fields = S.fields.filter(g => g !== f);
+  logMsg(ADJN[side] + ' Truppen ziehen sich aus dem Gefecht zurück.', side);
   return true;
 }
 function canRecruit(n) { return S.phase === 'plan' || (n.sup && !n.siege && n.queue.length < 6); }
@@ -469,6 +506,7 @@ function moveArmies(dt) {
   for (const a of S.armies) {
     if (a.dead) continue;
     const e = eOf(a);
+    if (a.halt) { a.p0 = undefined; continue; }
     a.p0 = a.way ? undefined : edgePos(a);
     const sp = armySpeed(a);
     if (a.fast) uScale(a.u, 1 - 0.012 * dt); // Eilmarsch: schneller, aber Ausfälle
@@ -479,7 +517,7 @@ function moveArmies(dt) {
   checkEncounters();
 }
 
-function makeGroup(a) { return { u: a.u, from: a.from, to: a.to, path: a.path, init: uStr(a.u), push: !!a.push, supp: 0, way: a.way || null, t: a.t }; }
+function makeGroup(a) { return { u: a.u, from: a.from, to: a.to, path: a.path, init: uStr(a.u), push: !!a.push, supp: 0, way: a.way || null, t: a.t, home: a.home, halt: !!a.halt }; }
 function checkEncounters() {
   const A = S.armies;
   for (const a of A) {
@@ -517,13 +555,13 @@ function spawnFromField(f, side, retreat) {
   const g = f.g[side], e = EDGES[f.e];
   if (uTotal(g.u) < 0.05) return;
   if (g.way) {
-    const a = { id: S.nid++, side, u: g.u, from: g.from, to: g.to, path: [], t: g.t, rout: false, push: !retreat && g.push, slow: 0, way: g.way };
+    const a = { id: S.nid++, side, u: g.u, from: g.from, to: g.to, path: [], t: g.t, rout: false, push: !retreat && g.push, slow: 0, way: g.way, home: g.home, halt: !retreat && !!g.halt };
     if (retreat) { reverseWay(a); a.rout = true; }
     S.armies.push(a);
     return;
   }
   const from = retreat ? g.to : g.from, to = retreat ? g.from : g.to;
-  S.armies.push({ id: S.nid++, side, u: g.u, from, to, path: retreat ? [] : g.path, t: from === e.a ? f.p : 1 - f.p, rout: retreat, push: !retreat && g.push, slow: 0 });
+  S.armies.push({ id: S.nid++, side, u: g.u, from, to, path: retreat ? [] : g.path, t: from === e.a ? f.p : 1 - f.p, rout: retreat, push: !retreat && g.push, slow: 0, home: g.home, halt: !retreat && !!g.halt });
 }
 function fieldPoint(f) {
   if (f.xy) return f.xy;

@@ -78,6 +78,8 @@ function refreshAdvice() {
   const side = meSide(), on = UI.started && !S.over && S.phase !== 'plan' && !!side && !watching() && $('army').hidden && $('start').hidden && (!tut.on || tut.adv);
   show('advice', on);
   if (!on) return;
+  const mv = movesHtml(side);
+  show('moves', mv.length > 0); setHtml('moves-h', 'Unterwegs: ' + mv.length); setHtml('moves-list', mv.join(''));
   advList = advice(side);
   setHtml('adv-list', advList.length ? advList.map((a, i) => '<button data-adv="' + i + '">' + a.t + '</button>').join('') : '<p>Alles läuft. Beobachte die Front.</p>');
 }
@@ -117,8 +119,13 @@ function drawEnd() {
   hideTip(); D.on = false;
   if (!T || !side) { D.pts = []; toast('Der Weg muss an einer Stadt enden.'); return; }
   while (pts.length && Math.hypot(pts[pts.length - 1][0] - T.x, pts[pts.length - 1][1] - T.y) < 30) pts.pop();
-  const ok = D.src.kind === 'army' ? act(side, 'reroute', D.src.id, T.i, pts) : act(side, 'way', D.src.i, computeSend(S.nodes[D.src.i]), T.i, pts, send.push, send.fast);
-  if (ok) { UI.draw = null; window.sfx('order'); } else { D.pts = []; toast(ERR); }
+  const old = new Set(S.armies.map(a => a.id));
+  const ok = D.src.kind === 'army' ? act(side, 'reroute', D.src.id, T.i, pts, armyPart(findArmy(D.src.id))) : act(side, 'way', D.src.i, computeSend(S.nodes[D.src.i]), T.i, pts, send.push, send.fast);
+  if (ok) {
+    UI.draw = null; window.sfx('order');
+    const a = D.src.kind === 'node' && S.armies.find(q => q.side === side && q.way && !old.has(q.id));
+    if (a) select({ kind: 'army', id: a.id }); // wer gleich neu zeichnet, lenkt diese Armee um und schickt keine zweite
+  } else { D.pts = []; toast(ERR); }
   refreshPanel(); refreshTop();
 }
 function paintDraw(now, k) {
@@ -130,6 +137,62 @@ function paintDraw(now, k) {
   cx.beginPath(); cx.arc(st[0], st[1], 24 * k, 0, TAU); cx.stroke();
   if (D.pts.length) { cx.beginPath(); cx.moveTo(st[0], st[1]); for (const p of D.pts) cx.lineTo(p[0], p[1]); cx.stroke(); const T = drawGoal(); if (T) { cx.beginPath(); cx.arc(T.x, T.y, 22 * k, 0, TAU); cx.stroke(); } }
   cx.setLineDash([]);
+}
+
+/* ---------- Truppen unterwegs: alle auf einen Blick, jede mit Rückruf ---------- */
+function movesHtml(side, city) {
+  const row = (kind, id, txt, sub, btn) => '<div class="mv"><button data-mv="' + kind + '" data-id="' + id + '"><b>' + txt + '</b><small>' + sub + '</small></button>' + (btn ? '<button data-back="' + kind + '" data-id="' + id + '" data-side="' + side + '">' + btn + '</button>' : '') + '</div>';
+  const men = u => { const c = uShow(uTotal(u)); return c + (c === 1 ? ' Einheit' : ' Einheiten'); }, L = [];
+  for (const a of S.armies) if (a.side === side && (city === undefined || (a.home === undefined ? a.from : a.home) === city)) {
+    const home = a.rout || a.back, hb = (k, x) => '<button data-back="' + k + '" data-id="' + a.id + '" data-side="' + side + '">' + x + '</button>', t = S.nodes[a.path.length ? a.path[a.path.length - 1] : a.to].name;
+    L.push(row('army', a.id, a.halt ? 'Wartet im Feld' : (home ? 'Zurück nach ' : 'Nach ') + t, men(a.u), '').replace('</div>', (a.rout || a.halt ? '' : hb('halt', 'Halt')) + (home ? '' : hb('army', 'Zurück')) + '</div>'));
+  }
+  for (const f of S.fields) if (f.g[side] && (city === undefined || f.g[side].from === city)) L.push(row('field', f.id, 'Kampf bei ' + S.nodes[f.g[side].to].name, men(f.g[side].u), 'Rückzug'));
+  for (const n of S.nodes) if (n.siege && n.siege.side === side && (city === undefined || n.siege.from === city)) L.push(row('siege', n.i, 'Angriff auf ' + n.name, men(n.siege.u), 'Rückzug'));
+  return L;
+}
+/* Was die Regler im Armeefenster gerade auswählen. null = alle */
+function armyPart(a) { return a && UI.sel && UI.sel.kind === 'army' && UI.sel.id === a.id ? computeSend({ i: 'a' + a.id, g: a.u }) : null; }
+/* Umlenken: Knopf drücken, dann die neue Zielstadt anklicken */
+function startTurn() {
+  const s = UI.sel;
+  UI.draw = null; UI.turn = UI.turn || !s || s.kind !== 'army' ? null : s.id;
+  if (UI.turn) toast('Klicke jetzt auf die Stadt, zu der sie gehen sollen.');
+  refreshPanel();
+}
+function turnClick(hit) {
+  const id = UI.turn;
+  UI.turn = null;
+  if (hit && hit.kind === 'node' && findArmy(id)) orderTo({ kind: 'army', id }, hit.i); else toast('Umlenken abgebrochen.');
+  refreshPanel();
+}
+function callBack(side, kind, id, part) {
+  const ok = kind === 'army' ? act(side, 'recall', id, part || null) : kind === 'halt' ? act(side, 'halt', id, part || null) : act(side, kind === 'field' ? 'fieldBack' : 'retreat', id);
+  if (ok) { window.sfx('order'); if (kind === 'army') toast('Die Truppen laufen zurück.'); if (kind === 'halt') toast('Die Truppen bleiben hier und warten auf dich.'); } else if (ERR) toast(ERR);
+  refreshPanel(); refreshTop(); refreshAdvice();
+}
+function movesClick(e) {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const id = +b.dataset.id;
+  if (b.dataset.back) { callBack(b.dataset.side, b.dataset.back, id); return; }
+  const a = findArmy(id), f = S.fields.find(q => q.id === id), k = b.dataset.mv, p = k === 'army' ? a && armyXY(a) : k === 'field' ? f && fieldPoint(f) : [S.nodes[id].x, S.nodes[id].y];
+  if (!p) return;
+  cam.x = p[0]; cam.y = p[1]; clampCam();
+  if (k !== 'field') select(k === 'army' ? { kind: 'army', id } : { kind: 'node', i: id });
+}
+/* Klick auf eine Weglinie wählt die Armee dazu */
+function pickLine(wx, wy, k) {
+  let best = null, bd = 8 * k;
+  for (const a of S.armies) {
+    if (!controllable(a.side) || a.back || a.halt) continue;
+    const p = armyXY(a), L = [[p[0], p[1]]].concat(a.way ? a.way.p.slice(p[4]) : [], [a.to].concat(a.path).map(i => [S.nodes[i].x, S.nodes[i].y]));
+    for (let i = 1; i < L.length; i++) {
+      const u = L[i - 1], v = L[i], dx = v[0] - u[0], dy = v[1] - u[1], t = clamp(((wx - u[0]) * dx + (wy - u[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = Math.hypot(u[0] + dx * t - wx, u[1] + dy * t - wy);
+      if (d < bd) { bd = d; best = { kind: 'army', id: a.id }; }
+    }
+  }
+  return best;
 }
 
 /* ---------- Bauen an jeder Stelle ---------- */
@@ -195,8 +258,12 @@ function bindGuide() {
     else { const A = S.nodes[+b.dataset.from]; if (act(A.owner, 'send', A.i, { inf: A.g.inf, pz: A.g.pz, art: A.g.art }, s.i, false, false)) window.sfx('order'); else toast(ERR); refreshPanel(); }
   });
   $('adv-list').addEventListener('click', e => { const b = e.target.closest('button'), a = b && advList[+b.dataset.adv]; if (a) a.go(); });
+  $('moves-list').addEventListener('click', movesClick); $('out-list').addEventListener('click', movesClick);
+  if (window.innerWidth < 760) $('moves').open = false;
   $('adv-hide').addEventListener('click', () => { const c = $('advice').classList.toggle('shut'); $('adv-hide').textContent = c ? 'Zeigen' : 'Verbergen'; });
   $('b-way').addEventListener('click', startDraw); $('b-way2').addEventListener('click', startDraw);
+  $('b-turn').addEventListener('click', startTurn);
+  $('b-halt').addEventListener('click', () => { const a = UI.sel && UI.sel.kind === 'army' && findArmy(UI.sel.id); if (a && controllable(a.side)) callBack(a.side, 'halt', a.id, armyPart(a)); });
   $('b-map').addEventListener('click', () => (UI.build ? stopBuild() : startBuildMap()));
   $('b-map2').addEventListener('click', () => startBuildMap());
   $('works-done').addEventListener('click', stopBuild);

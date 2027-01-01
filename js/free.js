@@ -122,7 +122,7 @@ function sendWay(side, from, units, target, pts, push, fast) {
   const u = takeUnits(n, units);
   if (!u) return fail('Keine Truppen gewählt.');
   if (S.phase === 'plan') { uAdd(T.g, u); return { instant: true }; }
-  const a = { id: S.nid++, side, u, from, to: target, path: [], t: 0, rout: false, push: !!push, fast: !!fast, slow: 0, way: makeWay(p) };
+  const a = { id: S.nid++, side, u, from, to: target, path: [], t: 0, rout: false, push: !!push, fast: !!fast, slow: 0, way: makeWay(p), home: from };
   S.armies.push(a);
   return a;
 }
