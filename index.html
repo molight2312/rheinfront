@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rheinfront</title>
+<meta name="claude:search" content="Rheinfront ist ein Echtzeit-Strategiespiel im Browser: Deutschland gegen Frankreich auf einer dunklen Lagekarte Westeuropas. Man plant den Aufmarsch, erklärt den Krieg, führt sichtbare Soldaten, Panzer, Kanonen, Jäger und Bomber, forscht, rüstet Bomben und Raketen, setzt Fallschirmjäger und Agenten ein und kesselt den Gegner ein. Gegen den Computer oder zu zweit an einem Gerät. Kriegsspiel, Strategiespiel, RTS, wargame.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,500&family=Saira+Stencil+One&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* Lagekarte bei Nacht: die Karte füllt das Fenster, darüber eine schmale Kopfleiste,
+     rechts die Befehlskarte der gewählten Stadt, unten links der Lagebericht. */
+  --sea: #0c1820;
+  --panel: #0f1921;
+  --panel-2: #172530;
+  --line: #2a3a47;
+  --ink: #ece6d6;
+  --muted: #8b98a4;
+  --de: #e2b33f;
+  --fr: #5a8cf0;
+  --fire: #ff7a59;
+  --f-display: 'Saira Stencil One', 'Barlow Condensed', Impact, sans-serif;
+  --f-ui: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --f-body: 'Barlow', 'Segoe UI', sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--sea); color: var(--ink); font-family: var(--f-body); font-size: 14px; line-height: 1.45;
+  overflow: hidden; -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none;
+}
+[hidden] { display: none !important; }
+#map { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#map.is-order { cursor: crosshair; }
+#map.is-point { cursor: pointer; }
+.vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(4, 9, 13, .55) 100%); }
+
+button {
+  font-family: var(--f-ui); font-weight: 600; font-size: 14px; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); border-radius: 2px;
+  padding: 6px 10px; cursor: pointer; line-height: 1.1;
+}
+button:hover:not(:disabled) { border-color: var(--muted); }
+button:disabled { opacity: .4; cursor: default; }
+button.on { background: var(--ink); color: #0b1218; border-color: var(--ink); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--de); outline-offset: 2px; }
+
+/* Kopfleiste */
+#top {
+  position: fixed; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 7px 14px; background: linear-gradient(rgba(9, 15, 20, .94), rgba(9, 15, 20, .8)); border-bottom: 1px solid var(--line);
+  font-family: var(--f-ui); z-index: 5;
+}
+.brand { font-family: var(--f-display); font-size: 22px; letter-spacing: .08em; line-height: 1; }
+.clock { font-size: 17px; font-weight: 600; letter-spacing: .04em; min-width: 104px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.clock small { display: block; font-size: 13px; font-weight: 500; color: var(--muted); }
+#b-war { background: #8f241b; border-color: var(--fire); }
+#plan, #army {
+  position: fixed; top: calc(var(--top, 48px) + 10px); left: 12px; width: 312px; z-index: 4; padding: 12px 14px 14px; max-height: calc(100% - var(--top, 48px) - 22px); overflow-y: auto;
+  background: rgba(15, 25, 33, .95); border: 1px solid var(--line); border-top: 3px solid var(--de); display: flex; flex-direction: column; gap: 10px;
+}
+#plan.fr { border-top-color: var(--fr); }
+#plan h2, #army h2 { font-family: var(--f-ui); font-size: 22px; font-weight: 700; letter-spacing: .03em; margin: 0; line-height: 1; }
+#plan p { margin: 0; font-size: 13px; color: #c2c9cf; }
+#plan .group { flex-wrap: wrap; }
+#plan .lbl { font-family: var(--f-ui); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+#plan .cta { align-self: stretch; font-size: 16px; padding: 10px; }
+#army table { width: 100%; border-collapse: collapse; font-family: var(--f-ui); font-size: 15px; font-variant-numeric: tabular-nums; }
+#army th { font-size: 12px; font-weight: 600; color: var(--muted); text-align: right; padding: 2px 3px; letter-spacing: .04em; }
+#army td { text-align: right; padding: 3px; border-top: 1px solid var(--line); }
+#army th:first-child, #army td:first-child { text-align: left; }
+#army tbody tr { cursor: pointer; }
+#army tbody tr:hover { background: var(--panel-2); }
+#army tr.warn td:first-child { color: #ffb4a2; }
+#toast {
+  position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 7; pointer-events: none;
+  font-family: var(--f-ui); font-size: 16px; font-weight: 600; background: rgba(9, 15, 20, .95); border: 1px solid var(--fire); padding: 7px 14px; max-width: calc(100% - 32px);
+}
+.group { display: flex; gap: 4px; }
+.treasury { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+.treasury b { font-size: 19px; font-weight: 700; }
+.treasury small { color: var(--muted); font-size: 13px; }
+.treasury small.neg { color: var(--fire); }
+.flag { display: inline-block; width: 18px; height: 12px; border: 1px solid #05090c; align-self: center; flex: none; }
+.flag.de { background: linear-gradient(#14161a 33.3%, #d8262c 33.3% 66.6%, #f3c63a 66.6%); }
+.flag.fr { background: linear-gradient(90deg, #1f4fb0 33.3%, #f4f1ea 33.3% 66.6%, #e03a3e 66.6%); }
+.flag.n { background: #9aa7b1; }
+.balance { display: flex; align-items: center; gap: 8px; font-weight: 600; font-variant-numeric: tabular-nums; margin-left: auto; }
+.balance .lbl { color: var(--muted); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+.balbar { width: 150px; height: 8px; background: var(--fr); border: 1px solid #05090c; }
+.balbar i { display: block; height: 100%; background: var(--de); border-right: 2px solid #05090c; }
+#banner {
+  position: fixed; top: calc(var(--top, 48px) + 8px); left: 50%; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 32px);
+  font-family: var(--f-ui); font-weight: 600; font-size: 16px; letter-spacing: .05em; text-transform: uppercase;
+  background: rgba(120, 26, 20, .92); border: 1px solid var(--fire); padding: 6px 14px; text-align: center;
+}
+
+/* Befehlskarte */
+#panel {
+  position: fixed; top: calc(var(--top, 48px) + 10px); right: 12px; width: 318px; max-height: calc(100% - var(--top, 48px) - 22px); overflow-y: auto;
+  background: rgba(15, 25, 33, .95); border: 1px solid var(--line); border-top: 3px solid var(--ink); z-index: 4;
+  padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 12px;
+}
+#panel.de { border-top-color: var(--de); }
+#panel.fr { border-top-color: var(--fr); }
+.p-head { display: flex; align-items: center; gap: 9px; }
+.p-head h2 { font-family: var(--f-ui); font-weight: 700; font-size: 24px; letter-spacing: .03em; margin: 0; flex: 1; line-height: 1; }
+#p-close { padding: 2px 8px; font-size: 16px; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.tags span { font-family: var(--f-ui); font-size: 13px; font-weight: 600; letter-spacing: .04em; padding: 1px 6px; border: 1px solid var(--line); color: var(--muted); }
+.tags span.warn { color: #ffb4a2; border-color: var(--fire); }
+.tags span.good { color: var(--ink); }
+#panel h3 { font-family: var(--f-ui); font-size: 12px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+#panel section { display: flex; flex-direction: column; gap: 6px; }
+#panel p { margin: 0; }
+.urow { display: flex; align-items: center; gap: 8px; font-family: var(--f-ui); font-size: 16px; font-weight: 500; cursor: pointer; }
+.urow b { margin-left: auto; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.urow span.nm { width: 66px; flex: none; }
+.urow input[type=range] { flex: 1; min-width: 0; margin: 0; }
+.urow b { min-width: 52px; text-align: right; }
+.check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; cursor: pointer; }
+.check input { accent-color: var(--fire); width: 15px; height: 15px; margin: 2px 0 0; flex: none; }
+.check b { font-family: var(--f-ui); font-size: 15px; letter-spacing: .03em; display: block; line-height: 1.2; }
+.check span { color: var(--muted); }
+.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.three button { font-size: 13px; padding: 7px 2px; }
+#p-airinfo { font-family: var(--f-ui); font-size: 16px; font-weight: 600; }
+.sym { width: 22px; height: 14px; border: 1.5px solid var(--ink); position: relative; flex: none; border-radius: 2px; }
+.sym-inf { background: linear-gradient(to top right, transparent 46%, var(--ink) 46% 54%, transparent 54%), linear-gradient(to bottom right, transparent 46%, var(--ink) 46% 54%, transparent 54%); }
+.sym-pz::after { content: ''; position: absolute; inset: 2px 3px; border: 1.5px solid var(--ink); border-radius: 50%; }
+.sym-art::after { content: ''; position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; background: var(--ink); border-radius: 50%; }
+.frac, .rec { display: grid; gap: 4px; }
+.frac { grid-template-columns: repeat(4, 1fr); }
+.rec { grid-template-columns: repeat(3, 1fr); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.two button, .three button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 7px 3px; font-size: 13px; }
+.two small, .three small { font-size: 12px; font-weight: 500; letter-spacing: .02em; text-transform: none; color: var(--muted); }
+button.on small { color: #3a444c; }
+#panel[data-own="1"][data-tab="heer"] :is(#p-air, #p-para, #p-recruit, #p-build),
+#panel[data-own="1"][data-tab="luft"] :is(#p-units, #p-gen, #p-send, #p-goal, #p-more, #p-recruit, #p-build),
+#panel[data-own="1"][data-tab="aus"] :is(#p-units, #p-gen, #p-send, #p-goal, #p-more, #p-air, #p-para, #p-build),
+#panel[data-own="1"][data-tab="bau"] :is(#p-units, #p-gen, #p-send, #p-goal, #p-more, #p-air, #p-para, #p-recruit),
+#panel[data-own="0"] #p-more, #panel[data-kind="work"] > :not(.p-head, #p-tags, #p-work) { display: none; }
+#air-ctl { display: flex; flex-direction: column; gap: 6px; }
+#arms { position: fixed; inset: 0; z-index: 8; background: rgba(6, 11, 15, .72); display: flex; align-items: center; justify-content: center; padding: 14px; }
+.armbox { width: min(960px, 100%); max-height: 100%; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--de); }
+.armhead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.armhead h2 { font-family: var(--f-ui); font-size: 24px; font-weight: 700; margin: 0; line-height: 1; }
+.armhead .treasury { font-family: var(--f-ui); margin-left: auto; }
+#arms-body { padding: 12px 16px 18px; overflow-y: auto; }
+#arms-body h3 { font-family: var(--f-ui); font-size: 18px; font-weight: 700; margin: 16px 0 7px; }
+#arms-body .note { margin: 0 0 10px; color: #c2c9cf; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 8px; }
+.card { background: var(--panel-2); border: 1px solid var(--line); padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+.card p { margin: 0; font-size: 13px; color: #c2c9cf; flex: 1; }
+.card em { color: #ffb4a2; font-style: normal; }
+.card button { background: var(--panel); }
+.ch { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-family: var(--f-ui); font-size: 17px; line-height: 1.1; }
+.stock { font-size: 14px; color: var(--de); white-space: nowrap; }
+.pips { display: flex; gap: 3px; } .pips i { width: 8px; height: 12px; border: 1px solid var(--muted); } .pips i.on { background: var(--de); border-color: var(--de); }
+.buy { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.buy small { display: block; font-size: 12px; color: var(--muted); }
+.state { display: flex; gap: 12px; font-family: var(--f-ui); font-size: 14px; color: var(--muted); white-space: nowrap; }
+.state b { color: var(--ink); font-size: 17px; } .state b.neg { color: #ff8f78; }
+.meter { display: flex; align-items: center; gap: 12px; font-family: var(--f-ui); font-size: 18px; font-weight: 600; margin-bottom: 8px; }
+.meter div { flex: 1; height: 12px; background: var(--panel-2); border: 1px solid var(--line); } .meter i { display: block; height: 100%; background: var(--de); }
+.cards.wide { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+.card button.on { background: var(--ink); color: #0b1218; opacity: 1; }
+#gen-info { margin: 0; font-size: 13px; }
+#desk { position: fixed; inset: 0; z-index: 7; display: flex; align-items: center; justify-content: center; padding: 14px; background: rgba(6, 11, 15, .5); }
+.deskcard { width: min(480px, 100%); max-height: 100%; overflow-y: auto; background: #ece6d6; color: #1b2126; padding: 22px 24px 24px; box-shadow: 0 18px 50px rgba(0, 0, 0, .55); }
+.deskcard .lbl { color: #6a5f45; } .deskcard h2 { font-family: var(--f-ui); font-size: 30px; line-height: 1.05; margin: 6px 0 8px; } .deskcard p { margin: 0 0 16px; }
+#desk-opts { display: grid; gap: 6px; }
+#desk-opts button { text-align: left; background: #1b2a34; color: var(--ink); padding: 10px 14px; font-size: 17px; }
+#desk-opts button:hover { background: #274050; }
+#desk-opts small { display: block; font-size: 14px; font-weight: 500; letter-spacing: .02em; text-transform: none; color: #b9c2c9; }
+#coach { position: fixed; left: 12px; top: calc(var(--top, 48px) + 10px); z-index: 9; width: min(330px, calc(100% - 24px)); background: #ffe9a8; color: #1b1a12; padding: 12px 14px 14px; box-shadow: 0 10px 34px rgba(0, 0, 0, .5); }
+.tut-low #coach { top: auto; bottom: 12px; width: min(560px, calc(100% - 24px)); }
+#coach h2 { font-family: var(--f-ui); font-size: 24px; line-height: 1.1; margin: 10px 0 4px; } #coach p { margin: 0 0 10px; font-size: 15px; }
+#coach #co-do { background: #1b2a34; color: #ffe9a8; padding: 8px 10px; font-weight: 600; }
+#coach button.main { background: #1b2a34; color: #ffe9a8; } #coach button { background: #fff6d8; color: #1b1a12; border-color: #a58a3c; } #coach button.main { background: #1b2a34; color: #ffe9a8; border-color: #1b2a34; }
+#coach #co-next { flex: 1; padding: 9px; font-size: 16px; }
+.co-top { display: flex; gap: 6px; } .co-top select { flex: 1; min-width: 0; background: #fff6d8; color: #1b1a12; border-color: #a58a3c; }
+.co-bar { height: 5px; background: rgba(0, 0, 0, .15); margin-top: 8px; } .co-bar i { display: block; height: 100%; background: #1b2a34; }
+.tut-low #arms { align-items: flex-start; } .tut-low .armbox { max-height: calc(100% - 232px); }
+.tut:not(.tut-plan) #plan, .tut #log { display: none !important; }
+select { font-family: var(--f-ui); font-size: 15px; font-weight: 600; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); padding: 6px 8px; max-width: 100%; }
+#advice { position: fixed; left: 12px; top: calc(var(--top, 48px) + 10px); width: 270px; z-index: 3; background: rgba(15, 25, 33, .93); border: 1px solid var(--line); padding: 10px 12px 12px; }
+.adv-h { display: flex; align-items: center; justify-content: space-between; } .adv-h h2 { font-family: var(--f-ui); font-size: 18px; margin: 0; } .adv-h button { background: none; border: 0; color: var(--muted); padding: 4px 0; font-size: 13px; text-transform: none; letter-spacing: 0; }
+#adv-list { display: grid; gap: 5px; margin-top: 8px; } #adv-list p { margin: 0; color: var(--muted); } #advice.shut #adv-list { display: none; }
+#adv-list button { text-align: left; text-transform: none; letter-spacing: .01em; font-size: 16px; line-height: 1.2; padding: 8px 10px; }
+#adv-list button:first-child { background: #2b2a18; border-color: var(--de); }
+#works { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 5; width: min(680px, calc(100% - 24px)); background: rgba(15, 25, 33, .96); border: 1px solid var(--line); border-top: 3px solid var(--de); padding: 10px 12px; display: grid; gap: 8px; }
+#works-list { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; } #works-list button { font-size: 13px; padding: 7px 2px; letter-spacing: .02em; } #works-list small { display: block; font-size: 12px; font-weight: 500; text-transform: none; color: var(--muted); margin-top: 2px; } #works p { margin: 0; }
+#menu { position: absolute; right: 14px; top: 100%; display: grid; gap: 4px; background: var(--panel); border: 1px solid var(--line); padding: 8px; min-width: 160px; } #menu button { padding: 9px 12px; text-align: left; }
+.four { display: grid; grid-template-columns: repeat(4, auto); gap: 4px; } .four button { font-size: 13px; padding: 8px 2px; letter-spacing: .02em; }
+#goal-list { display: grid; gap: 4px; } #goal-list button { text-align: left; text-transform: none; letter-spacing: .01em; border-left: 4px solid var(--muted); padding: 7px 10px; }
+#goal-list b { display: block; font-size: 17px; } #goal-list small { font-size: 14px; font-weight: 500; color: #c2c9cf; }
+#goal-list .good { border-left-color: #7fd08a; } #goal-list .mid { border-left-color: var(--de); } #goal-list .bad { border-left-color: var(--fire); }
+#gen-new { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; } #gen-new p { margin: 0; }
+.building #toast { bottom: auto; top: calc(var(--top, 48px) + 16px); }
+details summary { cursor: pointer; font-family: var(--f-ui); font-size: 16px; font-weight: 600; padding: 4px 0; } #panel details[open] { display: grid; gap: 8px; }
+.pickrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-family: var(--f-ui); font-size: 16px; font-weight: 500; }
+.opts { display: grid; gap: 6px; margin-top: 6px; } .opts label { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-family: var(--f-ui); font-size: 16px; }
+.todo { margin: 0; padding-left: 20px; } #help-chaps { display: flex; flex-wrap: wrap; gap: 5px; }
+.glow { outline: 3px solid #ffd66e; outline-offset: 3px; }
+#help { position: fixed; inset: 0; z-index: 13; background: rgba(6, 11, 15, .75); display: flex; align-items: center; justify-content: center; padding: 14px; }
+.helpbody { padding: 4px 20px 22px; overflow-y: auto; max-width: 70ch; } .helpbody h3 { font-family: var(--f-ui); font-size: 19px; margin: 18px 0 4px; } .helpbody p, .helpbody ol { margin: 0; } .helpbody ol { padding-left: 20px; }
+.startnote { margin: 0; } .link { background: none; border: 0; padding: 0; color: var(--de); text-decoration: underline; text-transform: none; letter-spacing: 0; font-size: inherit; }
+#net { position: fixed; inset: 0; z-index: 12; background: rgba(6, 11, 15, .72); display: flex; align-items: center; justify-content: center; padding: 14px; }
+.armbox.small { width: min(520px, 100%); } .right { margin-left: auto; }
+.netbody { padding: 12px 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.netbody h3 { font-family: var(--f-ui); font-size: 18px; margin: 14px 0 7px; }
+.netbody input { background: var(--panel-2); color: var(--ink); border: 1px solid var(--line); font: inherit; padding: 7px 9px; min-width: 0; flex: 1; }
+.field { display: flex; align-items: center; gap: 10px; }
+.game { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); }
+.game b { display: block; font-family: var(--f-ui); font-size: 17px; } .game span { font-size: 13px; color: var(--muted); }
+#net-chat { white-space: pre-line; margin: 0 0 8px; overflow-wrap: anywhere; }
+#net-say { display: flex; gap: 6px; margin-bottom: 14px; }
+.rec button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; }
+.rec button small { font-size: 12px; color: var(--muted); letter-spacing: .03em; font-weight: 500; text-transform: none; }
+input[type=range] { width: 100%; accent-color: var(--ink); margin: 2px 0; }
+#send-info { font-family: var(--f-ui); font-size: 16px; font-weight: 600; }
+.hint, #p-queue, #bb-info, #a-info, #p-unknown { color: var(--muted); font-size: 13px; }
+.bar { height: 9px; border: 1px solid #05090c; background: var(--muted); }
+.bar i { display: block; height: 100%; background: var(--ink); border-right: 2px solid #05090c; }
+
+/* Lagebericht */
+#log { position: fixed; left: 12px; bottom: 12px; width: min(380px, calc(100% - 24px)); display: flex; flex-direction: column; gap: 3px; z-index: 3; pointer-events: none; }
+#log div { background: rgba(9, 15, 20, .82); border-left: 3px solid var(--muted); padding: 3px 9px; font-size: 13px; }
+#log div.DE { border-left-color: var(--de); }
+#log div.FR { border-left-color: var(--fr); }
+#log div b { font-family: var(--f-ui); font-weight: 600; color: var(--muted); margin-right: 6px; font-variant-numeric: tabular-nums; }
+#log div:nth-last-child(n+4) { opacity: .55; }
+
+#tip {
+  position: fixed; z-index: 6; pointer-events: none; background: rgba(9, 15, 20, .95); border: 1px solid var(--line);
+  padding: 6px 10px; font-size: 13px; max-width: 250px;
+}
+#tip b { font-family: var(--f-ui); font-size: 16px; font-weight: 700; letter-spacing: .03em; display: block; }
+#tip .warn { color: #ffb4a2; }
+#tip .good { color: #b9e4bb; }
+
+/* Start und Ende */
+.overlay { position: fixed; inset: 0; z-index: 10; display: flex; background: linear-gradient(90deg, rgba(6, 11, 15, .96) 0, rgba(6, 11, 15, .9) 480px, rgba(6, 11, 15, .35) 100%); overflow-y: auto; }
+.sheet { width: min(500px, 100%); padding: 44px 32px 32px 40px; display: flex; flex-direction: column; gap: 18px; margin: auto 0; }
+.sheet h1 { font-family: var(--f-display); font-weight: 400; font-size: clamp(44px, 9vw, 68px); letter-spacing: .06em; line-height: .95; margin: 0; }
+.rule { height: 5px; background: linear-gradient(90deg, #14161a 0 16.6%, #d8262c 16.6% 33.3%, #f3c63a 33.3% 50%, #1f4fb0 50% 66.6%, #f4f1ea 66.6% 83.3%, #e03a3e 83.3%); width: 180px; }
+.lede { font-size: 17px; margin: 0; max-width: 42ch; }
+.rules { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; max-width: 46ch; }
+.rules li { padding-left: 14px; border-left: 2px solid var(--line); }
+.rules b { font-family: var(--f-ui); font-size: 16px; letter-spacing: .04em; text-transform: uppercase; display: block; }
+.rules span { color: #c2c9cf; }
+.choose { display: flex; flex-direction: column; gap: 8px; }
+.choose .lbl { font-family: var(--f-ui); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.choose .group { flex-wrap: wrap; }
+.cta { align-self: flex-start; font-size: 18px; padding: 11px 22px; background: var(--de); color: #0b1218; border-color: var(--de); }
+.cta:hover:not(:disabled) { border-color: var(--ink); }
+.sheet .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+#end-stats { font-family: var(--f-ui); font-size: 17px; font-variant-numeric: tabular-nums; color: #c2c9cf; margin: 0; }
+
+@media (max-width: 720px) {
+  #top { gap: 6px 10px; padding: 6px 10px; }
+  #top .group { flex-wrap: wrap; } #top button { padding: 5px 9px; font-size: 14px; }
+  .brand { font-size: 17px; }
+  .balance { margin-left: 0; }
+  .balbar { width: 80px; }
+  .balance .lbl { display: none; }
+  #panel { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 46%; border-left: 0; border-right: 0; border-bottom: 0; }
+  #plan, #army { top: var(--top, 96px); left: 0; right: 0; width: auto; max-height: 40%; }
+  #log { bottom: 6px; left: 6px; }
+  #log div:nth-last-child(n+3) { display: none; }
+  .sheet { padding: 28px 20px; }
+  #banner { font-size: 13px; }
+  #coach, .tut-low #coach { left: 0; width: 100%; padding: 8px 12px 10px; } #coach { top: var(--top, 96px); } .tut-low #coach { bottom: 0; }
+  #coach h2 { font-size: 20px; margin-top: 6px; } #coach p { font-size: 14px; margin-bottom: 7px; }
+  #advice { left: 0; right: 0; top: var(--top, 96px); width: auto; padding: 5px 10px 7px; } #adv-list { margin-top: 3px; } #adv-list button:nth-child(n+2) { display: none; } .adv-h h2 { font-size: 15px; }
+  .armhead .group { flex-wrap: wrap; }
+  .aim #panel > :not(.p-head) { display: none !important; }
+  #works { bottom: 0; width: 100%; } #works-list { grid-template-columns: repeat(3, 1fr); }
+  .state { gap: 8px; }
+}
+</style>
+</head>
+<body>
+<canvas id="map" aria-label="Lagekarte von Deutschland und Frankreich"></canvas>
+<div class="vignette"></div>
+
+<header id="top">
+  <div class="brand">Rheinfront</div>
+  <div class="clock"><span id="t-day">1. Mai</span><small id="t-sub">Tag 1 · Klar</small></div>
+  <div class="group" role="group" aria-label="Spieltempo">
+    <button id="sp-0">Pause</button>
+    <button id="sp-1">1×</button>
+    <button id="sp-2">2×</button>
+    <button id="sp-4">4×</button>
+  </div>
+  <div class="treasury" id="tr-DE" title="Kasse und Einnahmen pro Tag"><span class="flag de"></span><b id="gold-DE">150</b><small id="net-DE"></small></div>
+  <div class="treasury" id="tr-FR" title="Kasse und Einnahmen pro Tag" hidden><span class="flag fr"></span><b id="gold-FR">150</b><small id="net-FR"></small></div>
+  <div id="t-state" class="state"><span>Volk <b id="ts-sup"></b></span><span>Rekruten <b id="ts-men"></b></span></div>
+  <div class="balance" title="Gesamtstärke beider Heere">
+    <span class="lbl">Stärke</span><span id="bal-de">0</span>
+    <div class="balbar"><i id="bal-fill" style="width:50%"></i></div>
+    <span id="bal-fr">0</span>
+  </div>
+  <div class="group">
+    <button id="b-war" hidden>Krieg erklären</button>
+    <button id="b-pres">Büro</button>
+    <button id="b-arms">Waffen</button>
+    <button id="b-map">Bauen</button>
+    <button id="b-army">Übersicht</button>
+    <button id="b-menu">Menü</button>
+  </div>
+  <div id="menu" hidden>
+    <button id="b-tut2">Tutorial</button>
+    <button id="b-help">Hilfe</button>
+    <button id="b-net">Online</button>
+    <button id="b-sound">Ton an</button>
+    <button id="b-new">Neues Spiel</button>
+  </div>
+</header>
+<div id="banner" hidden></div>
+
+<aside id="panel" hidden aria-live="off">
+  <div class="p-head"><span id="p-flag" class="flag"></span><h2 id="p-title"></h2><button id="p-close" aria-label="Schließen">×</button></div>
+  <div id="p-tags" class="tags"></div>
+  <p id="p-unknown" hidden>Stärke unbekannt. Nur Städte neben deinem Gebiet sind aufgeklärt.</p>
+  <div class="four" id="p-tabs" role="group" aria-label="Befehle der Stadt">
+    <button data-tab="heer">Truppen</button><button data-tab="luft">Luft</button><button data-tab="aus">Ausbilden</button><button data-tab="bau">Bauen</button>
+  </div>
+  <section id="p-units">
+    <h3 id="p-units-h">Truppen</h3>
+    <div class="urow"><span class="sym sym-inf"></span><span class="nm">Soldaten</span><input type="range" id="s-inf" min="0" max="1" value="1" aria-label="Soldaten, die marschieren"><b id="g-inf">0</b></div>
+    <div class="urow"><span class="sym sym-pz"></span><span class="nm">Panzer</span><input type="range" id="s-pz" min="0" max="1" value="1" aria-label="Panzer, die marschieren"><b id="g-pz">0</b></div>
+    <div class="urow"><span class="sym sym-art"></span><span class="nm">Kanonen</span><input type="range" id="s-art" min="0" max="1" value="1" aria-label="Kanonen, die marschieren"><b id="g-art">0</b></div>
+  </section>
+  <section id="p-send">
+    <div class="frac" role="group" aria-label="Anteil der Truppen">
+      <button data-f="0">Keine</button><button data-f="0.5">Halbe</button><button data-f="0.75">¾</button><button data-f="1">Alle</button>
+    </div>
+  </section>
+  <section id="p-goal">
+    <h3 id="p-goal-h"></h3>
+    <div id="goal-list"></div>
+  </section>
+  <section id="p-more">
+    <button id="b-way">Eigenen Weg zeichnen</button>
+    <details id="d-more">
+      <summary>Mehr einstellen</summary>
+      <label class="check"><input type="checkbox" id="s-push"><span><b>Durchbruch</b>Nach dem Sieg stürmen 70 % sofort weiter zum Endziel.</span></label>
+      <label class="check"><input type="checkbox" id="s-fast"><span><b>Eilmarsch</b>35 % schneller, aber jeden Tag fällt etwa 1 % aus.</span></label>
+      <button id="b-shell" data-ak="shell"></button>
+      <label class="pickrow" id="l-stance">Verteidigung<select id="c-stance"><option value="normal">Normal</option><option value="halten">Bis zuletzt halten</option><option value="weich">Lieber ausweichen</option></select></label>
+    </details>
+  </section>
+  <section id="p-gen">
+    <h3>General</h3>
+    <p id="gen-info"></p>
+    <div id="gen-new"><select id="gen-pick" aria-label="General aussuchen"></select><p id="gen-txt"></p><button id="b-gen"></button></div>
+  </section>
+  <section id="p-air">
+    <h3>Luftwaffe</h3>
+    <p id="p-airinfo"></p>
+    <div id="air-ctl">
+      <div class="urow"><span class="nm">Jäger</span><input type="range" id="a-jg" min="0" max="1" value="1" aria-label="Jäger im Einsatz"><b id="av-jg"></b></div>
+      <div class="urow"><span class="nm">Bomber</span><input type="range" id="a-bo" min="0" max="1" value="1" aria-label="Bomber im Einsatz"><b id="av-bo"></b></div>
+      <h3>Welche Bombe?</h3>
+      <div class="three" id="air-load" role="group" aria-label="Bombenart">
+        <button data-load="he">Spreng<small></small></button><button data-load="frag">Splitter<small></small></button><button data-load="fire">Brand<small></small></button>
+        <button data-load="bunker">Bunker<small></small></button><button data-load="rail">Gleis<small></small></button><button data-load="big">Riesen<small></small></button>
+      </div>
+      <p class="hint" id="air-txt"></p>
+      <div class="three">
+        <button data-ak="strike">Bomben</button><button data-ak="recon">Aufklären</button><button data-ak="move">Verlegen</button>
+      </div>
+      <details id="d-air"><summary>Automatik</summary>
+      <div class="three" id="air-mode" role="group" aria-label="Automatik">
+        <button data-am="support">Truppen helfen</button><button data-am="bomb">Ständig bomben</button><button data-am="hold">Nur auf Befehl</button>
+      </div>
+      <label class="check"><input type="checkbox" id="s-escort"><span><b>Jäger fliegen mit</b>Sonst bleiben sie da und schützen die Stadt.</span></label></details>
+    </div>
+  </section>
+  <section id="p-para">
+    <h3>Luftlandung und Raketen</h3>
+    <div class="urow"><span class="nm">Springer</span><input type="range" id="a-pa" min="0" max="1" value="1" aria-label="Fallschirmjäger im Einsatz"><b id="av-pa"></b></div>
+    <button id="b-para3"></button>
+    <button data-ak="drop">Hinter der Front abspringen</button>
+    <label class="check" id="l-night"><input type="checkbox" id="s-night"><span><b>Nachteinsatz</b>Gilt auch für Bomber: weniger Jäger und Flak, aber es geht öfter daneben.</span></label>
+    <button id="b-rocket" data-ak="rocket"></button>
+  </section>
+  <section id="p-recruit">
+    <h3 id="p-rec-h">Neue Truppen</h3>
+    <div class="rec">
+      <button id="r-inf">Soldaten<small></small></button>
+      <button id="r-pz">Panzer<small></small></button>
+      <button id="r-art">Kanonen<small></small></button>
+      <button id="r-jg">Jäger<small></small></button>
+      <button id="r-bo">Bomber<small></small></button>
+      <button id="r-para">Springer<small></small></button>
+    </div>
+    <p id="p-queue"></p>
+    <label class="pickrow" id="l-auto">Immer weiter ausbilden<select id="c-auto"><option value="">Nichts</option><option value="inf">Soldaten</option><option value="pz">Panzer</option><option value="art">Kanonen</option><option value="jg">Jäger</option><option value="bo">Bomber</option><option value="para">Springer</option></select></label>
+  </section>
+  <section id="p-build">
+    <h3>In der Stadt</h3>
+    <button id="b-fort"></button>
+    <div class="two"><button data-build="flak"></button><button data-build="fab"></button><button data-build="mines"></button><button data-build="depot"></button></div>
+    <h3>In der Landschaft</h3>
+    <button id="b-map2">Auf der Karte bauen</button>
+  </section>
+  <section id="p-agent">
+    <h3>Spion losschicken</h3>
+    <div class="two"><button data-op="scout"></button><button data-op="sab"></button><button data-op="steal"></button><button data-op="tech"></button><button data-op="air"></button><button data-op="riot"></button><button data-op="staff"></button><button data-op="ammo"></button><button data-op="rumor"></button><button data-op="mole"></button></div>
+    <label class="check" id="l-care"><input type="checkbox" id="s-care"><span><b>Gründlich vorbereiten</b>Dauert doppelt so lang, klappt aber öfter.</span></label>
+    <p class="hint" id="ag-info"></p>
+  </section>
+  <section id="p-battle">
+    <h3>Gefecht</h3>
+    <div class="bar"><i id="bb-a"></i></div>
+    <p id="bb-info"></p>
+    <label class="check" id="l-hold"><input type="checkbox" id="s-hold"><span><b>Angriff um jeden Preis</b>Die Truppen weichen auch bei schweren Verlusten nicht zurück.</span></label>
+    <button id="b-retreat">Rückzug befehlen</button>
+  </section>
+  <section id="p-army">
+    <p id="a-info"></p>
+    <button id="b-way2">Neuen Weg zeichnen</button>
+    <button id="b-push"></button>
+    <button id="b-reverse">Umkehren</button>
+  </section>
+  <section id="p-work" hidden>
+    <p id="w-info"></p>
+    <button id="b-raze"></button>
+  </section>
+</aside>
+
+<section id="advice" hidden>
+  <div class="adv-h"><h2>Dein Berater</h2><button id="adv-hide">Verbergen</button></div>
+  <div id="adv-list"></div>
+</section>
+<section id="works" hidden>
+  <div id="works-list"></div>
+  <p id="works-txt"></p>
+  <button id="works-done">Fertig</button>
+</section>
+<div id="log" aria-live="polite"></div>
+<div id="tip" hidden></div>
+<div id="toast" role="status" hidden></div>
+
+<section id="plan" hidden>
+  <h2 id="pl-title">Vorbereitung</h2>
+  <p id="pl-text"></p>
+  <ol class="todo"><li>Klicke eine Stadt an und bilde Truppen aus.</li><li>Wähle unten, wie du kämpfen willst.</li><li>Erkläre den Krieg.</li></ol>
+  <button id="pl-auto">Truppen automatisch aufstellen</button>
+  <span class="lbl">Kampfweise</span>
+  <div class="group" id="pl-doc" role="group" aria-label="Kampfweise wählen">
+    <button data-doc="blitz">Schneller Angriff</button><button data-doc="fest">Gute Verteidigung</button><button data-doc="luft">Starke Luftwaffe</button>
+  </div>
+  <p id="pl-doctxt"></p>
+  <button id="pl-arms">Forschung und Waffen kaufen</button>
+  <button class="cta" id="pl-war"></button>
+  <button id="pl-peace">Erst im Frieden aufrüsten</button>
+  <p id="pl-hint"></p>
+</section>
+
+<section id="army" hidden>
+  <div class="p-head"><h2>Übersicht</h2><button id="ar-close" aria-label="Schließen">×</button></div>
+  <table><thead><tr><th>Stadt</th><th>Sold.</th><th>Panz.</th><th>Kan.</th><th>Jäger</th><th>Bomb.</th></tr></thead><tbody id="ar-body"></tbody></table>
+</section>
+
+<div id="arms" hidden>
+  <div class="armbox" role="dialog" aria-labelledby="arms-title">
+    <div class="armhead">
+      <h2 id="arms-title">Rüstung</h2>
+      <div class="group" id="arms-tabs"><button data-at="pres">Volk</button><button data-at="law">Gesetze</button><button data-at="dip">Ausland</button><button data-at="spy">Spione</button><button data-at="tech">Forschung</button><button data-at="bomb">Bomben</button><button data-at="fin">Geld</button></div>
+      <div class="group" id="arms-sides"><button data-side="DE">Deutschland</button><button data-side="FR">Frankreich</button></div>
+      <div class="treasury"><small>Kasse</small><b id="arms-gold">0</b></div>
+      <button id="arms-close" aria-label="Schließen">×</button>
+    </div>
+    <div id="arms-body"></div>
+  </div>
+</div>
+
+<div id="net" hidden>
+  <div class="armbox small" role="dialog" aria-labelledby="net-title">
+    <div class="armhead"><h2 id="net-title">Online</h2><button id="net-close" class="right">Schließen</button></div>
+    <div class="netbody">
+      <label class="field">Dein Name<input id="net-name" maxlength="20" autocomplete="off"></label>
+      <div id="net-lobby">
+        <h3>Partie eröffnen</h3>
+        <div class="three"><button id="net-de">Als Deutschland</button><button id="net-fr">Als Frankreich</button><button id="net-w">Nur zuschauen</button></div>
+        <h3>Offene Partien</h3>
+        <div id="net-list"></div>
+        <p class="hint" id="net-hint"></p>
+      </div>
+      <div id="net-game" hidden>
+        <div id="net-who"></div>
+        <h3>Nachrichten</h3>
+        <p id="net-chat"></p>
+        <form id="net-say"><input id="net-text" maxlength="120" autocomplete="off" aria-label="Nachricht an alle" placeholder="Nachricht an alle"><button>Senden</button></form>
+        <button id="net-leave">Partie verlassen</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="desk" hidden>
+  <div class="deskcard" role="dialog" aria-labelledby="desk-title">
+    <span class="lbl" id="desk-side"></span>
+    <h2 id="desk-title"></h2>
+    <p id="desk-text"></p>
+    <div id="desk-opts"></div>
+  </div>
+</div>
+
+<section id="coach" hidden>
+  <div class="co-top"><select id="co-chap" aria-label="Kapitel wählen"></select><button id="co-end">Beenden</button></div>
+  <div class="co-bar"><i id="co-bar"></i></div>
+  <h2 id="co-t"></h2>
+  <p id="co-x"></p>
+  <p id="co-do"></p>
+  <div class="group"><button id="co-back">Zurück</button><button id="co-next">Weiter</button></div>
+</section>
+
+<div id="help" hidden>
+  <div class="armbox" role="dialog" aria-labelledby="help-title">
+    <div class="armhead"><h2 id="help-title">Hilfe</h2><button id="help-tut" class="right">Tutorial starten</button><button id="help-close">Schließen</button></div>
+    <div class="helpbody">
+      <h3>Tutorial-Kapitel</h3>
+      <div id="help-chaps"></div>
+      <h3>So gewinnst du</h3>
+      <p>Halte die gegnerische Hauptstadt 15 Tage lang. Der Krieg endet auch, wenn eine Regierung stürzt oder beide Frieden schließen.</p>
+      <h3>So greifst du an</h3>
+      <ol><li>Klicke eine eigene Stadt an und wähle mit den Reglern, wer geht.</li><li>Klicke in der Liste auf das Ziel oder ziehe mit der Maus dorthin.</li><li>Greife mit mindestens doppelter Stärke an, am besten aus mehreren Städten zugleich.</li><li>Mit „Durchbruch“ stoßen die Truppen nach der Einnahme gleich weiter vor.</li></ol>
+      <h3>Eigene Wege</h3>
+      <p>Klicke auf „Eigenen Weg zeichnen“ und ziehe den Weg frei über die Karte bis zu einer Stadt. Im Gelände geht es langsamer. Kommst du einer fremden Stadt zu nah, wird deine Armee gestellt.</p>
+      <h3>Überall bauen</h3>
+      <p>Oben unter „Bauen“ setzt du Bunker, Straßensperren, Minenfelder, Flakstellungen, Radartürme und Versorgungslager an jede Stelle deines Gebiets.</p>
+      <h3>Armeen aufbauen</h3>
+      <p>Unter „Ausbilden“ bekommst du neue Truppen. Sie kosten Geld und Rekruten. Ab fünf Einheiten kannst du einen General einsetzen. Wer kämpft und überlebt, wird erfahrener und bis zu 30 % stärker. Neue Rekruten senken den Schnitt. Geht eine Armee unter, verlierst du auch den General.</p>
+      <h3>Luftlandung</h3>
+      <p>Bilde Springer unter „Luft“ aus, drücke „Hinter der Front abspringen“ und klicke das Ziel an. Sie landen punktgenau, verstreut oder mitten im Feind. Aufgeklärte Ziele sind sicherer, Flak, Schnee und Nacht machen es schwerer. Springer ohne Verbindung zum Heer halten nicht lange durch.</p>
+      <h3>Bomben und Raketen</h3>
+      <p>Kaufe Bomben oben unter „Waffen“, wähle die Beladung und dann das Ziel. Bomber können ihr Ziel verfehlen, vor allem nachts oder ohne Aufklärung. Jäger schützen sie. Bei Regen startet niemand, außer Fernraketen.</p>
+      <h3>Spione</h3>
+      <p>Klicke eine gegnerische Stadt an. Ein Einsatz dauert Tage und endet mit Erfolg, Teilerfolg, Fehlschlag oder Verhaftung. Maulwürfe können auffliegen oder dir gefälschte Berichte schicken. Gründliche Vorbereitung und der Geheimdienst erhöhen die Aussichten.</p>
+      <h3>Dein Amt als Präsident</h3>
+      <p>Der Rückhalt im Volk bestimmt Kampfkraft und Einnahmen. Verluste und hohe Steuern kosten Rückhalt, Siege und gute Entscheidungen bringen ihn zurück. Unter „Büro“ beschließt du Gesetze, hältst Reden, verhandelst mit dem Ausland und bekommst immer wieder schwierige Fälle auf den Schreibtisch.</p>
+      <h3>Nachschub, Gelände, Wetter</h3>
+      <p>Städte ohne Verbindung zu einem Depot (Quadrat) zerfallen nach wenigen Tagen. Flüsse, Wald und Gebirge helfen dem Verteidiger. Regen und Schnee bremsen den Marsch. Wer durch neutrale Länder zieht, umgeht die Festungen, verliert aber Ansehen und schenkt dem Gegner ein Hilfskorps.</p>
+      <h3>Tasten</h3>
+      <p>Leertaste: Pause. 1, 2, 4: Tempo. R: Büro. Esc: Auswahl aufheben. Mausrad: Zoom.</p>
+    </div>
+  </div>
+</div>
+
+<div id="start" class="overlay">
+  <div class="sheet">
+    <h1>Rhein&shy;front</h1>
+    <div class="rule"></div>
+    <p class="lede">Deutschland gegen Frankreich. Du bist Präsident, befiehlst Heer, Luftwaffe und Spione und hältst dein Volk hinter dir. Wer die Hauptstadt des Gegners 15 Tage hält, gewinnt den Krieg.</p>
+    <div class="choose" id="choose">
+      <span class="lbl">Gegner</span>
+      <div class="group" role="group" aria-label="Gegner wählen">
+        <button data-mode="ai" data-diff="easy">Leicht</button>
+        <button data-mode="ai" data-diff="normal">Mittel</button>
+        <button data-mode="ai" data-diff="hard" class="on">Schwer</button>
+        <button data-mode="2p" data-diff="normal">Zu zweit an einem Gerät</button><button data-mode="watch" data-diff="hard">Computer gegen Computer</button>
+      </div>
+    </div>
+    <div class="choose">
+      <span class="lbl">Dein Land gegen den Computer</span>
+      <div class="group" id="side" role="group" aria-label="Dein Land"><button data-side="DE" class="on">Deutschland</button><button data-side="FR">Frankreich</button></div>
+    </div>
+    <details class="own">
+      <summary>Eigene Regeln</summary>
+      <div class="opts">
+        <label>Geld am Anfang<select id="o-gold"><option value="1200">Wenig</option><option value="2200" selected>Normal</option><option value="4500">Viel</option><option value="10000">Riesig</option></select></label>
+        <label>Hauptstadt halten<select id="o-hold"><option value="5">5 Tage</option><option value="15" selected>15 Tage</option><option value="30">30 Tage</option></select></label>
+        <label>Geld des Computers<select id="o-rich"><option value="0.7">Wenig</option><option value="1" selected>Normal</option><option value="1.4">Viel</option></select></label>
+        <label>Plan des Computers<select id="o-plan"><option value="" selected>Überraschung</option><option value="mitte">Angriff in der Mitte</option><option value="nord">Angriff im Norden</option><option value="sued">Angriff im Süden</option><option value="wall">Verteidigung</option></select></label>
+        <label>Wetter<select id="o-weather"><option value="1" selected>An</option><option value="0">Immer klar</option></select></label>
+        <label>Beginn<select id="o-off"><option value="0" selected>Mai</option><option value="92">August</option><option value="184">November</option><option value="245">Januar</option></select></label>
+        <label>Schwere Entscheidungen<select id="o-events"><option value="0">Keine</option><option value="1" selected>Normal</option><option value="2">Oft</option></select></label>
+      </div>
+    </details>
+    <div class="row">
+      <button class="cta" id="b-start">Spiel starten</button>
+      <button id="b-tut">Tutorial</button>
+      <button id="b-online">Online spielen oder zuschauen</button>
+      <button id="b-resume" hidden>Weiterspielen</button>
+      <button id="b-load" hidden>Spielstand laden</button>
+    </div>
+    <p class="startnote">Neu hier? Das Tutorial erklärt dir alles in kleinen Schritten. Du kannst jederzeit aufhören oder ein Kapitel überspringen. <button id="b-rules" class="link">Hilfe lesen</button></p>
+  </div>
+</div>
+
+<div id="end" class="overlay" hidden>
+  <div class="sheet">
+    <h1 id="end-title">Sieg</h1>
+    <div class="rule"></div>
+    <p class="lede" id="end-text"></p>
+    <p id="end-stats"></p>
+    <div class="row">
+      <button class="cta" id="b-again">Neuer Feldzug</button>
+      <button id="b-view">Karte ansehen</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/map.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/arsenal.js"></script>
+<script src="js/state.js"></script>
+<script src="js/free.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/troops.js"></script>
+<script src="js/render.js"></script>
+<script src="js/cabinet.js"></script>
+<script src="js/net.js"></script>
+<script src="js/office.js"></script>
+<script src="js/guide.js"></script>
+<script src="js/tutorial.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
