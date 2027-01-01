@@ -161,6 +161,7 @@ function getTransport() {
     let r = null;
     const c = window.claude;
     if (c && typeof c.use === 'function') { try { r = await c.use('room'); } catch (e) { r = null; } }
+    if (!r && !c && window.RTCPeerConnection && (location.protocol === 'https:' || /[?&]direkt/.test(location.search))) r = linkTransport();
     if (!r && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && window.BroadcastChannel) r = localTransport();
     NET.T = r; transportWait = null;
     return r;
@@ -190,15 +191,15 @@ async function hostGame(side) {
   const T = await getTransport();
   if (!T) return netFail();
   if (NET.on) netLeave();
-  const code = 'g-' + Math.random().toString(36).slice(2, 9);
+  const code = 'g-' + linkRnd();
   let R;
-  try { R = await T.join(code); } catch (e) { return netFail(e); }
+  try { R = await T.join(code, true); } catch (e) { return netFail(e); }
   resetNet();
   Object.assign(NET, { host: true, role: side, room: R, code });
   chosenMode = 'net'; startGame(true);
   NET.offs = [R.onPeers(hostPeers, netLost)];
   R.presence({ host: true, name: NET.name });
-  $('net').hidden = true; toast('Partie eröffnet. Mitspieler finden sie unter „Online“.');
+  if (T.direct) toast('Partie eröffnet. Schick jetzt den Link weg.'); else { $('net').hidden = true; toast('Partie eröffnet. Mitspieler finden sie unter „Online“.'); }
   announce(); refreshNet();
 }
 async function joinGame(code, want) {
@@ -233,7 +234,7 @@ function netExit(msg) {
   if (msg) toast(msg);
 }
 function netFail(e) {
-  toast(e && e.code === 'not_permitted' ? 'Du darfst hier keine Partie öffnen.' : 'Keine Online-Verbindung. Öffne das Spiel über den Artefakt-Link und melde dich an.');
+  toast(e && e.text ? e.text : e && e.code === 'not_permitted' ? 'Du darfst hier keine Partie öffnen.' : 'Keine Online-Verbindung. Öffne das Spiel über den Artefakt-Link und melde dich an.');
 }
 function netLost() { if (NET.on) netExit('Die Verbindung wurde getrennt.'); }
 
@@ -252,7 +253,7 @@ function hostPeers() {
     NET.names[p.peer] = cleanText(p.presence.name, 20) || 'Spieler';
     hearChat(p);
     if (p.sameTab) continue;
-    const w = p.presence.want;
+    const seated = SIDES.some(s => NET.seats[s] === p.peer), w = p.presence.want === 'any' ? !seated && SIDES.find(s => !NET.seats[s]) : p.presence.want; // any = nimmt den freien Platz
     if ((w === 'DE' || w === 'FR') && !NET.seats[w] && NET.seats[other(w)] !== p.peer) {
       NET.seats[w] = p.peer; delete NET.gone[w];
       logMsg(NET.names[p.peer] + ' übernimmt ' + NAME[w] + '.', w);
@@ -392,7 +393,7 @@ function refreshNet() {
   $('b-net').classList.toggle('on', NET.on);
   $('b-net').textContent = !NET.on ? 'Online' : NET.role ? 'Online: ' + NAME[NET.role] : 'Zuschauer';
   if ($('net').hidden) return;
-  show('net-lobby', !NET.on); show('net-game', NET.on);
+  show('net-lobby', !NET.on); show('net-game', NET.on); refreshInvite();
   const el = (tag, txt) => { const e = document.createElement(tag); if (txt !== undefined) e.textContent = txt; return e; };
   const btn = (txt, fn, off) => { const b = el('button', txt); b.disabled = !!off; b.addEventListener('click', fn); return b; };
   if (!NET.on) {
@@ -411,7 +412,7 @@ function refreshNet() {
       r.appendChild(a); box.appendChild(r);
     }
     for (const id of ['net-de', 'net-fr', 'net-w']) $(id).disabled = !T;
-    $('net-hint').textContent = T && T.local ? 'Auf localhost verbinden sich nur Fenster in diesem Browser. Mit anderen Geräten spielst du über den Artefakt-Link.' : 'Mitspieler öffnen denselben Artefakt-Link, melden sich an und sehen deine Partie hier.';
+    $('net-hint').textContent = T && T.direct ? 'Eröffne eine Partie, dann bekommst du einen Link für deinen Freund. Eure Browser verbinden sich direkt, dabei sind eure IP-Adressen füreinander sichtbar.' : T && T.local ? 'Auf localhost verbinden sich nur Fenster in diesem Browser. Mit anderen Geräten spielst du über den Artefakt-Link.' : 'Mitspieler öffnen denselben Artefakt-Link, melden sich an und sehen deine Partie hier.';
     return;
   }
   const w = $('net-who'), ps = NET.room.peers();

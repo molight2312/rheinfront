@@ -91,7 +91,7 @@ const CHAPTERS = [
     { t: 'Dein Berater', x: 'Er zeigt dir links immer die wichtigsten Dinge. Klicke auf einen Satz, und du landest gleich an der richtigen Stelle.', pre: T_.war, adv: true, glow: '#advice' },
     { t: 'Drei gute Regeln', x: 'Greife nur mit doppelter Stärke an, am besten aus zwei Städten zugleich. Lass keine Stadt an der Front leer. Gib dein Geld aus, statt es zu sammeln.' },
     { t: 'Eigene Spielregeln', x: 'Im Startfenster unter „Eigene Regeln“ bestimmst du Startgeld, Wetter, Jahreszeit, wie stark der Gegner ist und vieles mehr.' },
-    { t: 'Gegen andere spielen', x: 'Im Menü unter „Online“ eröffnest du eine Partie. Jemand tritt bei, alle anderen können zuschauen. Beide Seiten müssen auf „Bereit“ klicken.', glow: '#b-menu' },
+    { t: 'Gegen andere spielen', x: 'Im Menü unter „Online“ eröffnest du eine Partie und lädst einen Freund ein. Alle anderen können zuschauen. Beide Seiten müssen auf „Bereit“ klicken.', glow: '#b-menu' },
     { t: 'Fertig!', x: 'Du kennst jetzt alles. Du kannst dieses Übungsspiel weiterspielen oder im Menü ein neues Spiel starten. Unter „Hilfe“ kannst du alles nachlesen. Viel Erfolg, Präsident!', glow: '#b-menu' },
   ] },
 ];

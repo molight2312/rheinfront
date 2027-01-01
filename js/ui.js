@@ -718,3 +718,4 @@ bindTutorial();
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => (UI.started && S && !NET.on ? S : {}));
 if (hot && hot.ready) hot.ready(boot); else boot((hot && hot.data) || {});
+bindLink();
